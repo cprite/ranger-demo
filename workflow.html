@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RANger workflow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE an explainer, plain and calm
+   IDEA the RANger architecture as a working machine: an eye watches the network, a robot is woken to tune the bandits
+   PICTURE one large diagram that plays an outage or a maintenance notice step by step
+   COLOUR land #fbfbf2, ink #13242e, cells blue/orange/green, watcher amber, supervisor violet, alarm magenta; night #0d1c24
+   TYPE Overpass 800 + Overpass, Overpass Mono for tool calls
+   LAYOUT laptop: diagram 2/3 left, step caption panel right; phone: title, diagram, controls, caption */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--land:light-dark(#f3f2e6,#13252f);--ink:light-dark(#13242e,#e8eef0);--soft:light-dark(#4b5a63,#a9bac3);--rule:light-dark(#d7d3c3,#29404c);--panel:light-dark(#ffffff,#112430);--c0:light-dark(#1f5fd1,#6fa3ff);--c1:light-dark(#c8541b,#f08a57);--c2:light-dark(#237a4b,#5ccf8c);--amber:light-dark(#c2410c,#f59e5b);--violet:light-dark(#6d28d9,#a78bfa);--alarm:#d6127e;--box:light-dark(#ffffff,#16303d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 'Overpass',Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(30px,4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.lede{color:var(--soft);font-size:17px}
+.note{display:inline-block;background:var(--land);border:1px solid var(--rule);border-radius:8px;padding:6px 12px;font-size:14px;color:var(--soft)}
+.top{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start;margin-top:18px}
+.fig{background:var(--land);border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.fig svg{display:block;width:100%;height:auto}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:18px;display:grid;gap:14px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+button{font:600 15px 'Overpass',Arial,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--c0);outline-offset:2px}
+.step{font-family:'Overpass Mono',monospace;font-size:14px;color:var(--soft)}
+.cap h2{font-weight:800;font-size:24px;line-height:1.15;margin:0 0 6px}
+.cap p{margin:0}
+.call{font:14px/1.5 'Overpass Mono',monospace;background:#13242e;color:#e6edf2;border-radius:8px;padding:10px 12px;overflow-wrap:anywhere}
+.call[hidden]{display:none}
+.dots{display:flex;gap:6px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--rule)}.dots i.on{background:var(--ink)}
+svg text{font-family:'Overpass',Arial,sans-serif}
+.flow{stroke-dasharray:6 8;animation:march 1s linear infinite}
+@keyframes march{to{stroke-dashoffset:-28}}
+.off{opacity:.18}
+.hot{filter:drop-shadow(0 0 6px var(--alarm))}
+#eyeLid{transition:transform .25s}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.flow{animation:none}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0"><div class="wrap">
+<h1>RANger workflow: who reacts when</h1>
+<p class="lede">The bandits pick power all the time. The watcher (the eye) reads the network’s own signals. The LLM supervisor (the robot) sleeps until an alarm or a notice wakes it, then tunes the bandits through restricted tools. It never sets power itself.</p>
+<span class="note">Built and tested: bandits, watcher rule. Planned design, not built yet: the LLM supervisor and its tools.</span>
+</div></header>
+<main class="band" style="padding-top:8px"><div class="wrap top">
+<div class="fig"><svg id="d" viewBox="0 0 1000 640" role="img" aria-label="Animated RANger workflow diagram"></svg></div>
+<aside class="panel">
+<div class="seg" role="group" aria-label="Scenario"><button type="button" data-sc="outage" aria-pressed="true">Unplanned outage</button><button type="button" data-sc="maint" aria-pressed="false">Planned maintenance</button></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="prev" aria-label="Previous step">Back</button><button type="button" id="play">Pause</button><button type="button" id="next" aria-label="Next step">Next</button></div>
+<div class="dots" id="dots"></div>
+<div class="cap" aria-live="polite"><div class="step" id="num"></div><h2 id="ttl"></h2><p id="txt"></p></div>
+<div class="call" id="call" hidden></div>
+<p style="font-size:13px;color:var(--soft);margin:0">Nikolay Miroshnichenko · COM3001, University of Surrey. <a href="index.html" style="color:var(--ink)">Replay a real run on campus</a></p>
+</aside>
+</div></main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={
+outage:[
+ {t:'Normal running',x:'Every 0.5 s each bandit picks a power level and gets a reward from the network. The eye watches MCS and NACKs. The robot sleeps.',st:{}},
+ {t:'Mast 3 fails',x:'Its users lose their link. MCS drops and NACKs rise in the neighbouring cells as the users move over.',st:{dead:2}},
+ {t:'The watcher raises an alarm',x:'MCS drop and NACK rise together, against each cell’s own normal level: the eye turns to an alarm. In tests it caught 10 of 10 outages within 0.5 s.',st:{dead:2,alarm:1}},
+ {t:'The supervisor wakes',x:'The alarm wakes the robot. It reads the alarm and recent statistics and decides what kind of event this is.',st:{dead:2,alarm:1,awake:1}},
+ {t:'It tunes the bandits through a tool',x:'The world has changed, so old rewards mislead. The robot asks the neighbours’ bandits to forget and explore again. A safety check approves it.',st:{dead:2,awake:1,tool:1,targets:[0,1]},call:'reset_memory(cells=[1,2])\nset_exploration(cells=[1,2], level="high", for="60 s")'},
+ {t:'Bandits re-learn, the robot sleeps',x:'The bandits never stopped choosing power. They now learn the new network quickly. The robot goes back to sleep.',st:{dead:2,targets:[0,1]}}
+],
+maint:[
+ {t:'Normal running',x:'Every 0.5 s each bandit picks a power level and gets a reward. The robot sleeps.',st:{}},
+ {t:'A maintenance notice arrives',x:'An outside notice: mast 2 must run at reduced power from 14:00 to 14:30. No alarm is needed; the notice itself wakes the robot.',st:{notice:1}},
+ {t:'The supervisor plans',x:'The robot turns the notice into allowed actions. It cannot set power, but it can switch a power level off.',st:{notice:1,awake:1}},
+ {t:'It disables the loudest level',x:'Through a restricted tool, 32 dBm is switched off for cell 2 until 14:30. A safety check approves it.',st:{awake:1,tool:1,targets:[1],cut:1},call:'disable_power_level(cell=2, dBm=32, until="14:30")'},
+ {t:'Cell 2 keeps learning, with one option less',x:'Bandit 2 chooses among 26, 20 and 14 dBm. Its neighbours adapt on their own. At 14:30 the level is restored.',st:{cut:1}}
+]};
+let sc='outage',i=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,timer=null;
+const CC=['var(--c0)','var(--c1)','var(--c2)'];
+function box(x,y,w,h,stroke,fill){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="${fill||'var(--box)'}" stroke="${stroke}" stroke-width="2.5"/>`}
+function render(){
+  const s=S[sc][i].st,tg=s.targets||[];
+  let o=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--soft)"/></marker></defs>`;
+  // notices
+  o+=`<g class="${s.notice?'hot':''}">${box(20,30,220,110,s.notice?'var(--alarm)':'var(--soft)')}<text x="130" y="68" text-anchor="middle" font-size="20" font-weight="800" fill="var(--ink)">External notices</text><text x="130" y="94" text-anchor="middle" font-size="15" fill="var(--soft)">maintenance, crowds</text>`;
+  o+=`<g transform="translate(108,104)"><rect width="44" height="28" rx="3" fill="${s.notice?'var(--alarm)':'var(--land)'}" stroke="var(--ink)" stroke-width="1.5"/><path d="M0,0 L22,16 L44,0" fill="none" stroke="var(--ink)" stroke-width="1.5"/></g></g>`;
+  o+=`<path d="M240,85 L352,85" stroke="${s.notice?'var(--alarm)':'var(--soft)'}" stroke-width="3" class="${s.notice?'flow':''}" marker-end="url(#ar)" fill="none"/>`;
+  // robot
+  const aw=!!s.awake;
+  o+=`<g transform="translate(360,20)">${box(0,0,300,150,'var(--violet)')}<text x="150" y="140" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">LLM supervisor</text>`;
+  o+=`<line x1="150" y1="22" x2="150" y2="36" stroke="var(--ink)" stroke-width="3"/><circle cx="150" cy="18" r="6" fill="${aw?'var(--alarm)':'var(--soft)'}"/>`;
+  o+=`<rect x="105" y="36" width="90" height="72" rx="14" fill="${aw?'var(--violet)':'var(--land)'}" stroke="var(--ink)" stroke-width="2.5"/>`;
+  o+=aw?`<circle cx="130" cy="64" r="9" fill="#fff"/><circle cx="170" cy="64" r="9" fill="#fff"/><circle cx="131" cy="65" r="4" fill="#13242e"/><circle cx="171" cy="65" r="4" fill="#13242e"/><rect x="132" y="86" width="36" height="7" rx="3" fill="#fff"/>`
+        :`<path d="M120,64 q10,8 20,0 M160,64 q10,8 20,0" stroke="var(--ink)" stroke-width="3" fill="none"/><rect x="134" y="88" width="32" height="4" rx="2" fill="var(--ink)"/><text x="214" y="50" font-size="22" font-weight="800" fill="var(--soft)">z z</text>`;
+  o+=`<rect x="92" y="60" width="13" height="26" rx="4" fill="var(--ink)"/><rect x="195" y="60" width="13" height="26" rx="4" fill="var(--ink)"/></g>`;
+  // watcher eye
+  const al=!!s.alarm;
+  o+=`<g transform="translate(770,30)" class="${al?'hot':''}">${box(0,0,210,140,al?'var(--alarm)':'var(--amber)')}<text x="105" y="128" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">Watcher</text>`;
+  o+=`<path d="M35,62 Q105,0 175,62 Q105,124 35,62 Z" fill="#fff" stroke="var(--ink)" stroke-width="3"/><circle cx="105" cy="62" r="24" fill="${al?'var(--alarm)':'var(--amber)'}"/><circle cx="105" cy="62" r="10" fill="#13242e"/><circle cx="98" cy="55" r="4" fill="#fff"/>`;
+  o+=al?`<text x="105" y="20" text-anchor="middle" font-size="16" font-weight="800" fill="var(--alarm)">ALARM</text>`:'';
+  o+=`</g>`;
+  o+=`<path d="M770,95 L668,95" stroke="${al?'var(--alarm)':'var(--soft)'}" stroke-width="3" class="${al?'flow':''}" marker-end="url(#ar)" fill="none"/>`;
+  // tools
+  const tl=!!s.tool;
+  o+=`<line x1="510" y1="170" x2="510" y2="212" stroke="${tl?'var(--violet)':'var(--soft)'}" stroke-width="3" marker-end="url(#ar)"/>`;
+  o+=`<g class="${tl?'hot':''}">${box(140,215,740,60,'var(--violet)',tl?'color-mix(in srgb,var(--violet) 14%,var(--box))':'var(--box)')}<text x="510" y="250" text-anchor="middle" font-size="18" font-weight="800" fill="var(--ink)">Restricted MCP tools · safety check on every call</text></g>`;
+  // bandits
+  const bx=[150,410,670];
+  bx.forEach((x,c)=>{
+    const t=tg.includes(c);
+    o+=`<line x1="${x+90}" y1="275" x2="${x+90}" y2="318" stroke="${t?'var(--violet)':'var(--soft)'}" stroke-width="${t?3:2}" stroke-dasharray="7 5" class="${t&&tl?'flow':''}" marker-end="url(#ar)"/>`;
+    o+=box(x,322,180,96,CC[c]);
+    o+=`<text x="${x+90}" y="350" text-anchor="middle" font-size="17" font-weight="800" fill="var(--ink)">Bandit, cell ${c+1}</text>`;
+    [32,26,20,14].forEach((p,k)=>{const cut=s.cut&&c===1&&p===32;const pick=(c===0&&p===26)||(c===1&&p===(s.cut?26:32))||(c===2&&p===20);o+=`<g opacity="${cut?.3:1}"><rect x="${x+14+k*40}" y="364" width="34" height="38" rx="6" fill="${pick&&!(s.dead===c)?CC[c]:'var(--land)'}" stroke="var(--rule)"/><text x="${x+31+k*40}" y="389" text-anchor="middle" font-size="14" font-weight="600" fill="${pick&&!(s.dead===c)?'#fff':'var(--soft)'}">${p}</text>${cut?`<path d="M${x+16+k*40},366 L${x+46+k*40},400" stroke="var(--alarm)" stroke-width="3"/>`:''}</g>`});
+    const dead=s.dead===c;
+    o+=`<path d="M${x+70},418 L${x+70},478" stroke="var(--soft)" stroke-width="2.5" class="${dead?'':'flow'}" marker-end="url(#ar)" fill="none"/><path d="M${x+110},478 L${x+110},422" stroke="var(--soft)" stroke-width="2.5" class="${dead?'':'flow'}" marker-end="url(#ar)" fill="none"/>`;
+  });
+  o+=`<text x="20" y="440" font-size="14" fill="var(--soft)">every 0.5 s:</text><text x="20" y="460" font-size="14" fill="var(--soft)">↓ power · ↑ reward</text>`;
+  // network
+  o+=box(140,482,740,140,'var(--c2)','color-mix(in srgb,var(--c2) 10%,var(--box))');
+  o+=`<text x="510" y="512" text-anchor="middle" font-size="18" font-weight="800" fill="var(--ink)">ns-3 + 5G-LENA network, 3.5 GHz</text>`;
+  bx.forEach((x,c)=>{const dead=s.dead===c;o+=`<g class="${dead?'off':''}" transform="translate(${x+90},585)"><path d="M0,-50 L-14,10 L14,10 Z" fill="${CC[c]}"/><path d="M-22,-48 q-10,14 0,28 M22,-48 q10,14 0,28" stroke="${CC[c]}" stroke-width="3" fill="none"/></g>`;
+    if(dead)o+=`<text x="${x+90}" y="612" text-anchor="middle" font-size="16" font-weight="800" fill="var(--alarm)">mast down</text>`;});
+  o+=`<path d="M880,552 L940,552 L940,174" stroke="${s.dead!==undefined&&i<=2?'var(--alarm)':'var(--soft)'}" stroke-width="3" fill="none" class="flow" marker-end="url(#ar)"/><text x="948" y="330" font-size="14" fill="var(--soft)" transform="rotate(90 948 330)">MCS, NACK per cell</text>`;
+  $('d').innerHTML=o;
+  const st=S[sc][i];
+  $('num').textContent=`Step ${i+1} of ${S[sc].length}`;$('ttl').textContent=st.t;$('txt').textContent=st.x;
+  $('call').hidden=!st.call;$('call').textContent=st.call?'robot → '+st.call:'';
+  $('dots').innerHTML=S[sc].map((_,k)=>`<i class="${k===i?'on':''}"></i>`).join('');
+}
+function go(d){i=(i+d+S[sc].length)%S[sc].length;render()}
+function loop(){clearInterval(timer);if(playing)timer=setInterval(()=>go(1),4200);$('play').textContent=playing?'Pause':'Play'}
+$('next').addEventListener('click',()=>{go(1);playing=false;loop()});
+$('prev').addEventListener('click',()=>{go(-1);playing=false;loop()});
+$('play').addEventListener('click',()=>{playing=!playing;loop()});
+document.querySelectorAll('[data-sc]').forEach(b=>b.addEventListener('click',()=>{sc=b.dataset.sc;i=0;document.querySelectorAll('[data-sc]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();loop()}));
+if(location.hash==='#maint'){sc='maint';document.querySelectorAll('[data-sc]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.sc==='maint'))}
+render();loop();
+}
+</script>
+</body>
+</html>

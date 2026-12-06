@@ -41,8 +41,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--c0);outline-off
 .pw{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.2em;gap:8px;align-items:center;font-size:14px}
 .bar{height:12px;background:var(--rule);border-radius:6px;overflow:hidden}
 .bar i{display:block;height:100%;border-radius:6px;transition:width .2s}
+.top[hidden]{display:none}
+.cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.cmp[hidden]{display:none}.side{display:grid;gap:10px}.side .fig{min-height:380px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.stats div{border-top:2px solid var(--ink);padding-top:6px}
+.stats>div{border-top:2px solid var(--ink);padding-top:6px}
 .stats .v{font-family:'Overpass Mono',monospace;font-size:22px;font-weight:600}
 .stats .l{font-size:13px;color:var(--soft)}
 .key{font-size:14px;color:var(--soft);display:grid;gap:4px}
@@ -68,7 +70,7 @@ pre .c{color:#8fa3b0}pre .h{color:#f3a06f}
 svg text{paint-order:stroke;stroke:var(--land);stroke-width:3px}
 nav.scroll{display:flex;gap:18px;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);font-size:15px;white-space:nowrap}
 nav a{color:var(--ink);flex:none}
-@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.cmp{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.grid2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.fig{min-height:340px}table{font-size:13px}th,td{padding:6px 4px}.stats .v{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
@@ -78,24 +80,17 @@ nav a{color:var(--ink);flex:none}
 <h1>RANger: a mast fails on Stag Hill</h1>
 <p class="lede">A real 60-second run from my ns-3 simulation, replayed over the campus. Three masts 100 m apart, twelve users, half of them walking. At 30 s mast 0 is switched off. Compare fixed power with two learning bandits on the same seed.</p>
 </div></header>
-<nav class="scroll" aria-label="Sections"><a href="#replay">Replay</a><a href="#problem">Problem</a><a href="#design">Design</a><a href="#built">Built</a><a href="#results">Results</a><a href="#findings">Findings</a><a href="#plan">Plan</a><a href="#ai">AI use</a></nav>
+<nav class="scroll" aria-label="Sections"><a href="#replay">Replay</a><a href="#compare">Compare two</a><a href="workflow.html">Workflow</a><a href="#problem">Problem</a><a href="#design">Design</a><a href="#built">Built</a><a href="#results">Results</a><a href="#findings">Findings</a><a href="#plan">Plan</a><a href="#ai">AI use</a></nav>
 <main>
 <section class="band" id="replay" style="padding-top:20px"><div class="wrap">
-<div class="top">
-<div>
-<div class="fig" id="mapbox"><svg id="map" role="img" aria-label="Campus map with three masts and twelve users moving; colours show which mast serves each user"></svg></div>
-<div class="ctl">
-<button id="play" type="button" aria-label="Play">Play</button>
-<input id="scrub" type="range" min="0" max="593" value="0" aria-label="Time in the run">
-<div class="seg" role="group" aria-label="Speed"><button type="button" data-sp="1" aria-pressed="false">1×</button><button type="button" data-sp="4" aria-pressed="true">4×</button><button type="button" data-sp="10" aria-pressed="false">10×</button></div>
-</div>
-</div>
+<div class="ctl" style="margin:0 0 14px"><div class="seg" role="group" aria-label="View"><button type="button" data-view="one" aria-pressed="true">One run</button><button type="button" data-view="two" aria-pressed="false">Compare two</button></div>
+<div class="clock" id="clock" style="margin-left:auto">0.0 s</div><div class="ev" id="ev">all masts on</div></div>
+<div class="top" id="vOne">
+<div class="fig" id="boxA"><svg id="mapA" role="img" aria-label="Campus map with three masts and twelve users moving; colours show which mast serves each user"></svg></div>
 <aside class="panel" aria-label="Legend and live figures">
-<div><div class="small">Power control</div>
-<div class="seg" role="group" aria-label="Power control" id="setups"><button type="button" data-run="fixed" aria-pressed="true">Fixed 32 dBm</button><button type="button" data-run="eg" aria-pressed="false">ε-greedy</button><button type="button" data-run="ucb" aria-pressed="false">UCB1</button></div></div>
-<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><div class="clock" id="clock">0.0 s</div><div class="ev" id="ev">all masts on</div></div>
-<div id="pw"></div>
-<div class="stats"><div><div class="v" id="tot">–</div><div class="l">total Mbps now</div></div><div><div class="v" id="slow">–</div><div class="l">slowest user</div></div><div><div class="v" id="stl">–</div><div class="l">stalls so far</div></div></div>
+<div><div class="small">Power control</div><div class="seg" role="group" aria-label="Power control" data-for="A"></div></div>
+<div data-pw="A"></div>
+<div class="stats" data-st="A"></div>
 <div class="key">
 <div><span style="background:var(--c0)"></span>served by mast 0 · <span style="background:var(--c1)"></span>mast 1 · <span style="background:var(--c2)"></span>mast 2</div>
 <div>Dot size = the user’s throughput. Ring around a mast = its power.</div>
@@ -103,6 +98,16 @@ nav a{color:var(--ink);flex:none}
 </div>
 <p class="small" style="margin:0">Seed 6, full load (20 Mbps asked per user). Mast positions are drawn on campus for illustration; the simulator itself has no buildings. Map © OpenStreetMap contributors.</p>
 </aside>
+</div>
+<div class="cmp" id="vTwo" hidden>
+<div class="side"><div class="seg" role="group" aria-label="Left power control" data-for="L"></div><div class="fig" id="boxL"><svg id="mapL" role="img" aria-label="Left replay"></svg></div><div class="stats" data-st="L"></div><div data-pw="L"></div></div>
+<div class="side"><div class="seg" role="group" aria-label="Right power control" data-for="R"></div><div class="fig" id="boxR"><svg id="mapR" role="img" aria-label="Right replay"></svg></div><div class="stats" data-st="R"></div><div data-pw="R"></div></div>
+<p class="small" style="grid-column:1/-1;margin:0">Same seed, so the users walk the same paths on both sides; only the power control differs. Magenta ring = a user got nothing in that 100 ms. Map © OpenStreetMap contributors.</p>
+</div>
+<div class="ctl">
+<button id="play" type="button" aria-label="Play">Play</button>
+<input id="scrub" type="range" min="0" max="593" value="0" aria-label="Time in the run">
+<div class="seg" role="group" aria-label="Speed"><button type="button" data-sp="1" aria-pressed="false">1×</button><button type="button" data-sp="4" aria-pressed="true">4×</button><button type="button" data-sp="10" aria-pressed="false">10×</button></div>
 </div>
 </div></section>
 
@@ -195,96 +200,74 @@ return best; <span class="c">// power for the next 0.5 s</span></pre>
 <script>
 {
 const $=id=>document.getElementById(id);
-const svg=$('map'),box=$('mapbox');
 const NS='http://www.w3.org/2000/svg';
 const CC=['var(--c0)','var(--c1)','var(--c2)'];
-let D=null,run='fixed',f=0,playing=false,speed=4,acc=0,last=0,stallCum=null;
+const RUNS=[['fixed','Fixed 32 dBm'],['eg','ε-greedy'],['ucb','UCB1']];
+let D=null,f=0,playing=false,speed=4,acc=0,last=0;
 $('ev').textContent='loading the run…';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-
 function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
 function poly(pts){return pts.map(p=>p[0]+','+(-p[1])).join(' ')}
-
-let users=[],links=[],stalls=[],masts=[],rings=[],labelEls=[];
-function buildMap(){
-  const m=D.map;
-  svg.setAttribute('viewBox',`${-m.hw} ${-m.hh} ${2*m.hw} ${2*m.hh}`);
-  svg.setAttribute('preserveAspectRatio','xMidYMid slice');
-  svg.innerHTML='';
-  el('rect',{x:-m.hw-50,y:-m.hh-50,width:2*m.hw+100,height:2*m.hh+100,fill:'var(--land)'},svg);
-  const g=el('g',{},svg);
-  for(const w of m.water)el('polygon',{points:poly(w),fill:'var(--water)'},g);
-  for(const p of m.paths)el('polyline',{points:poly(p),fill:'none',stroke:'var(--path)','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'},g);
-  for(const b of m.bld)el('polygon',{points:poly(b),fill:'var(--bld)',stroke:'var(--bldl)','stroke-width':.6},g);
-  const lg=el('g',{},svg);
-  const sc0=D.simCentre,ms=D.sites.map(s=>[s[0]-sc0[0],s[1]-sc0[1]]),kept=[];
-  for(const l of m.labels){if(ms.some(s=>Math.hypot(s[0]-l[1],s[1]-l[2])<45))continue;if(kept.some(k=>Math.abs(k[1]-l[1])<110&&Math.abs(k[2]-l[2])<22))continue;kept.push(l)}
-  labelEls=kept.map(l=>{const t=el('text',{x:l[1],y:-l[2],'text-anchor':'middle',fill:'var(--soft)','font-family':'Overpass, Arial','font-weight':600},lg);t.textContent=l[0];return t});
-  const lk=el('g',{},svg),rg=el('g',{},svg),ug=el('g',{},svg);
-  const sc=D.simCentre;
-  D.sitesM=D.sites.map(s=>[s[0]-sc[0],s[1]-sc[1]]);
-  rings=D.sitesM.map((s,i)=>el('circle',{cx:s[0],cy:-s[1],r:40,fill:CC[i],'fill-opacity':.08,stroke:CC[i],'stroke-width':1.5,'stroke-dasharray':'4 3'},rg));
-  masts=D.sitesM.map((s,i)=>{const gg=el('g',{transform:`translate(${s[0]},${-s[1]})`},rg);el('path',{d:'M0,-9 L7,6 L-7,6 Z',fill:CC[i],stroke:'var(--ink)','stroke-width':1},gg);const t=el('text',{x:10,y:-6,fill:'var(--ink)','font-family':'Overpass, Arial','font-weight':800},gg);t.textContent='Mast '+i;return {g:gg,t}});
-  for(let u=0;u<12;u++){
-    links.push(el('line',{'stroke-width':1.2,'stroke-opacity':.5},lk));
-    stalls.push(el('circle',{r:8,fill:'none',stroke:'var(--stall)','stroke-width':2.2,opacity:0},ug));
-    users.push(el('circle',{r:3,stroke:'var(--ink)','stroke-width':D.walk[u]?1.4:0.6},ug));
+function powR(p){return p<-50?0:18+(p-14)*2.4}
+class Viewer{
+  constructor(id,run){this.id=id;this.run=run;this.svg=$('map'+id);this.box=$('box'+id);this.seg=document.querySelector(`[data-for="${id}"]`);this.st=document.querySelector(`[data-st="${id}"]`);this.pw=document.querySelector(`[data-pw="${id}"]`);
+    this.seg.innerHTML=RUNS.map(r=>`<button type="button" data-run="${r[0]}" aria-pressed="${r[0]===run}">${r[1]}</button>`).join('');
+    this.seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{this.run=b.dataset.run;this.seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));this.cum();this.draw()}));
+    this.st.innerHTML='<div><div class="v">–</div><div class="l">total Mbps now</div></div><div><div class="v">–</div><div class="l">slowest user</div></div><div><div class="v">–</div><div class="l">stalls so far</div></div>';
+    this.sv=this.st.querySelectorAll('.v');
+    new ResizeObserver(()=>this.size()).observe(this.box);}
+  build(){
+    const m=D.map,svg=this.svg;
+    svg.setAttribute('viewBox',`${-m.hw} ${-m.hh} ${2*m.hw} ${2*m.hh}`);svg.setAttribute('preserveAspectRatio','xMidYMid slice');svg.innerHTML='';
+    el('rect',{x:-m.hw-50,y:-m.hh-50,width:2*m.hw+100,height:2*m.hh+100,fill:'var(--land)'},svg);
+    const g=el('g',{},svg);
+    for(const w of m.water)el('polygon',{points:poly(w),fill:'var(--water)'},g);
+    for(const p of m.paths)el('polyline',{points:poly(p),fill:'none',stroke:'var(--path)','stroke-width':3,'stroke-linecap':'round','stroke-linejoin':'round'},g);
+    for(const b of m.bld)el('polygon',{points:poly(b),fill:'var(--bld)',stroke:'var(--bldl)','stroke-width':.6},g);
+    const lg=el('g',{},svg),kept=[];
+    for(const l of m.labels){if(D.sitesM.some(s=>Math.hypot(s[0]-l[1],s[1]-l[2])<45))continue;if(kept.some(k=>Math.abs(k[1]-l[1])<110&&Math.abs(k[2]-l[2])<22))continue;kept.push(l)}
+    this.labels=kept.map(l=>{const t=el('text',{x:l[1],y:-l[2],'text-anchor':'middle',fill:'var(--soft)','font-family':'Overpass, Arial','font-weight':600},lg);t.textContent=l[0];return t});
+    const lk=el('g',{},svg),rg=el('g',{},svg),ug=el('g',{},svg);
+    this.rings=D.sitesM.map((s,i)=>el('circle',{cx:s[0],cy:-s[1],r:40,fill:CC[i],'fill-opacity':.08,stroke:CC[i],'stroke-width':1.5,'stroke-dasharray':'4 3'},rg));
+    this.masts=D.sitesM.map((s,i)=>{const gg=el('g',{transform:`translate(${s[0]},${-s[1]})`},rg);el('path',{d:'M0,-9 L7,6 L-7,6 Z',fill:CC[i],stroke:'var(--ink)','stroke-width':1},gg);const t=el('text',{x:10,y:-6,fill:'var(--ink)','font-family':'Overpass, Arial','font-weight':800},gg);t.textContent='Mast '+i;return {g:gg,t}});
+    this.users=[];this.links=[];this.stalls=[];
+    for(let u=0;u<12;u++){this.links.push(el('line',{'stroke-width':1.2,'stroke-opacity':.5},lk));this.stalls.push(el('circle',{r:8,fill:'none',stroke:'var(--stall)','stroke-width':2.2,opacity:0},ug));this.users.push(el('circle',{r:3,stroke:'var(--ink)','stroke-width':D.walk[u]?1.4:0.6},ug))}
+    this.cum();this.size();}
+  size(){if(!D||!this.labels)return;const W=this.box.clientWidth,H=this.box.clientHeight,m=D.map,k=Math.max(W/(2*m.hw),H/(2*m.hh));
+    this.labels.forEach(t=>{t.setAttribute('font-size',13/k);t.style.display=W<520?'none':''});this.masts.forEach(o=>o.t.setAttribute('font-size',15/k))}
+  cum(){if(!D)return;this.sc=[];let z=0,n=0;const R=D.runs[this.run];for(let i=0;i<R.mb.length;i++){if(D.t0+i*100>=2000){for(const v of R.mb[i]){n++;if(v===0)z++}}this.sc.push(n?z/n*100:0)}}
+  draw(){
+    if(!D||!this.users)return;
+    const R=D.runs[this.run],P=D.pos[f],C=R.cell[f],M=R.mb[f],pw=R.pw[f],t=(D.t0+f*100)/1000;
+    this.rings.forEach((r,i)=>{const rr=powR(pw[i]);r.setAttribute('r',rr);r.style.display=rr?'':'none'});
+    this.masts.forEach((o,i)=>o.g.setAttribute('opacity',pw[i]<-50?.3:1));
+    let tot=0,slow=1e9;
+    for(let u=0;u<12;u++){
+      const x=P[u][0]/10-D.simCentre[0],y=P[u][1]/10-D.simCentre[1],c=C[u],mb=M[u]/10;tot+=mb;slow=Math.min(slow,mb);
+      const U=this.users[u];U.setAttribute('cx',x);U.setAttribute('cy',-y);U.setAttribute('r',2.2+Math.sqrt(mb)*1.3);U.setAttribute('fill',c>=0?CC[c]:'var(--soft)');
+      const Sx=this.stalls[u];Sx.setAttribute('cx',x);Sx.setAttribute('cy',-y);Sx.setAttribute('opacity',mb===0&&t>=2?1:0);
+      const L=this.links[u];if(c>=0){const s=D.sitesM[c];L.setAttribute('x1',x);L.setAttribute('y1',-y);L.setAttribute('x2',s[0]);L.setAttribute('y2',-s[1]);L.setAttribute('stroke',CC[c]);L.style.display=''}else L.style.display='none';
+    }
+    this.sv[0].textContent=tot.toFixed(0);this.sv[1].textContent=slow.toFixed(1);this.sv[2].textContent=t<2?'–':this.sc[f].toFixed(1)+'%';
+    this.pw.innerHTML=pw.map((p,i)=>`<div class="pw"><span>Mast ${i}</span><span class="bar"><i style="width:${p<-50?0:((p-8)/24*100).toFixed(0)}%;background:${CC[i]}"></i></span><span class="num">${p<-50?'off':p+' dBm'}</span></div>`).join('');
   }
-  sizeText();
 }
-function sizeText(){
-  if(!D)return;
-  const W=box.clientWidth,H=box.clientHeight,m=D.map;
-  const k=Math.max(W/(2*m.hw),H/(2*m.hh));
-  const fs=13/k;
-  labelEls.forEach(t=>{t.setAttribute('font-size',fs);t.style.display=W<520?'none':''});
-  masts.forEach(o=>o.t.setAttribute('font-size',15/k));
-}
-const ro=new ResizeObserver(sizeText);ro.observe(box);
-
-function powR(p){return p<-50?0:18+ (p-14)*2.4}
-function computeStalls(){
-  stallCum=[];let z=0,n=0;const R=D.runs[run];
-  for(let i=0;i<R.mb.length;i++){if(D.t0+i*100>=2000){for(const v of R.mb[i]){n++;if(v===0)z++}}stallCum.push(n?z/n*100:0)}
-}
+const V={A:new Viewer('A','fixed'),L:new Viewer('L','fixed'),R:new Viewer('R','ucb')};
+let view='one';
+function active(){return view==='one'?[V.A]:[V.L,V.R]}
 function draw(){
-  const R=D.runs[run],P=D.pos[f],C=R.cell[f],M=R.mb[f],pw=R.pw[f];
   const t=(D.t0+f*100)/1000;
   $('clock').textContent=t.toFixed(1)+' s';
-  const off=t>=30;
-  $('ev').innerHTML=off?'<b>mast 0 is down</b> (since 30 s)':(t>=27?'mast 0 fails at 30 s':'all masts on');
-  rings.forEach((r,i)=>{const rr=powR(pw[i]);r.setAttribute('r',rr);r.style.display=rr?'':'none'});
-  masts.forEach((o,i)=>o.g.setAttribute('opacity',pw[i]<-50?.3:1));
-  let tot=0,slow=1e9;
-  for(let u=0;u<12;u++){
-    const x=P[u][0]/10-D.simCentre[0],y=P[u][1]/10-D.simCentre[1],c=C[u],mb=M[u]/10;
-    tot+=mb;slow=Math.min(slow,mb);
-    users[u].setAttribute('cx',x);users[u].setAttribute('cy',-y);
-    users[u].setAttribute('r',2.2+Math.sqrt(mb)*1.3);
-    users[u].setAttribute('fill',c>=0?CC[c]:'var(--soft)');
-    stalls[u].setAttribute('cx',x);stalls[u].setAttribute('cy',-y);stalls[u].setAttribute('opacity',mb===0&&t>=2?1:0);
-    const L=links[u];
-    if(c>=0){const s=D.sitesM[c];L.setAttribute('x1',x);L.setAttribute('y1',-y);L.setAttribute('x2',s[0]);L.setAttribute('y2',-s[1]);L.setAttribute('stroke',CC[c]);L.style.display=''}else L.style.display='none';
-  }
-  $('tot').textContent=tot.toFixed(0);
-  $('slow').textContent=slow.toFixed(1);
-  $('stl').textContent=t<2?'–':stallCum[f].toFixed(1)+'%';
-  $('pw').innerHTML=pw.map((p,i)=>`<div class="pw"><span>Mast ${i}</span><span class="bar"><i style="width:${p<-50?0:((p-8)/24*100).toFixed(0)}%;background:${CC[i]}"></i></span><span class="num">${p<-50?'off':p+' dBm'}</span></div>`).join('');
-  $('scrub').value=f;
+  $('ev').innerHTML=t>=30?'<b>mast 0 is down</b> (since 30 s)':(t>=27?'mast 0 fails at 30 s':'all masts on');
+  active().forEach(v=>v.draw());$('scrub').value=f;
 }
-function tick(ts){
-  if(!playing)return;
-  if(last)acc+=(ts-last)/100*speed;
-  last=ts;
-  const steps=Math.floor(acc);
-  if(steps){acc-=steps;f+=steps;if(f>=D.pos.length-1){f=D.pos.length-1;setPlay(false)}draw()}
-  if(playing)requestAnimationFrame(tick);
-}
+function setView(v){view=v;$('vOne').hidden=v!=='one';$('vTwo').hidden=v==='one';document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.view===v));if(D){active().forEach(x=>{if(!x.users)x.build();x.size()});draw()}}
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
+function tick(ts){if(!playing)return;if(last)acc+=(ts-last)/100*speed;last=ts;const n=Math.floor(acc);if(n){acc-=n;f+=n;if(f>=D.pos.length-1){f=D.pos.length-1;setPlay(false)}draw()}if(playing)requestAnimationFrame(tick)}
 function setPlay(on){playing=on;$('play').textContent=on?'Pause':'Play';$('play').setAttribute('aria-label',on?'Pause':'Play');if(on){if(f>=D.pos.length-1)f=0;last=0;acc=0;requestAnimationFrame(tick)}}
 $('play').addEventListener('click',()=>{if(D)setPlay(!playing)});
 $('scrub').addEventListener('input',e=>{if(!D)return;f=+e.target.value;draw()});
 document.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>{speed=+b.dataset.sp;document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b))}));
-document.querySelectorAll('[data-run]').forEach(b=>b.addEventListener('click',()=>{run=b.dataset.run;document.querySelectorAll('[data-run]').forEach(x=>x.setAttribute('aria-pressed',x===b));if(D){computeStalls();draw()}}));
 
 /* architecture diagram, drawn at real size */
 const A=$('arch');
@@ -307,7 +290,8 @@ function drawArch(){
 }
 const ro2=new ResizeObserver(drawArch);ro2.observe(A);
 
-fetch('data.json').then(r=>r.json()).then(d=>{D=d;buildMap();computeStalls();f=0;draw();if(!reduce)setPlay(true)}).catch(()=>{$('ev').textContent='The replay data could not load.'});
+fetch('data.json').then(r=>r.json()).then(d=>{D=d;const sc=D.simCentre;D.sitesM=D.sites.map(s=>[s[0]-sc[0],s[1]-sc[1]]);setView(location.hash==='#compare'?'two':'one');f=0;draw();if(!reduce)setPlay(true)}).catch(e=>{$('ev').textContent='The replay data could not load.';console.error(e)});
+window.addEventListener('hashchange',()=>{if(location.hash==='#compare')setView('two')});
 }
 </script>
 </body>
