@@ -76,11 +76,11 @@ nav a{color:var(--ink);flex:none}
 </style>
 </head>
 <body>
-<header class="band" style="padding-bottom:12px"><div class="wrap">
+<header class="band" style="padding-bottom:8px"><div class="wrap">
 <h1>RANger: a mast fails on Stag Hill</h1>
-<p class="lede">A real 60-second run from my ns-3 simulation, replayed over the campus. Three masts 100 m apart, twelve users, half of them walking. At 30 s mast 0 is switched off. Compare fixed power with two learning bandits on the same seed.</p>
+<p class="lede">A real 60-second run from my ns-3 simulation (seed 6), replayed over the campus. Three masts 100 m apart, twelve users, half walking. Mast 0 is switched off at 30 s.</p>
 </div></header>
-<nav class="scroll" aria-label="Sections"><a href="#replay">Replay</a><a href="#compare">Compare two</a><a href="workflow.html">Workflow</a><a href="#problem">Problem</a><a href="#design">Design</a><a href="#built">Built</a><a href="#results">Results</a><a href="#findings">Findings</a><a href="#plan">Plan</a><a href="#ai">AI use</a></nav>
+
 <main>
 <section class="band" id="replay" style="padding-top:20px"><div class="wrap">
 <div class="ctl" style="margin:0 0 14px"><div class="seg" role="group" aria-label="View"><button type="button" data-view="one" aria-pressed="true">One run</button><button type="button" data-view="two" aria-pressed="false">Compare two</button></div>
@@ -96,7 +96,7 @@ nav a{color:var(--ink);flex:none}
 <div>Dot size = the user’s throughput. Ring around a mast = its power.</div>
 <div><span style="background:none;border:2px solid var(--stall)"></span>Stall: the user got nothing in this 100 ms</div>
 </div>
-<p class="small" style="margin:0">Seed 6, full load (20 Mbps asked per user). Mast positions are drawn on campus for illustration; the simulator itself has no buildings. Map © OpenStreetMap contributors.</p>
+<p class="small" style="margin:0">Full load (20 Mbps asked per user). Mast positions are drawn on campus for illustration; the simulator itself has no buildings. Map © OpenStreetMap contributors.</p>
 </aside>
 </div>
 <div class="cmp" id="vTwo" hidden>
@@ -111,91 +111,22 @@ nav a{color:var(--ink);flex:none}
 </div>
 </div></section>
 
-<section class="band alt" id="problem"><div class="wrap grid2">
-<div><h2>A louder mast helps its own users and hurts its neighbours’</h2>
-<p>Neighbouring masts reuse the same frequencies, so one mast’s signal is noise for the users next door. Users at the edge between cells, the slowest ones, suffer most. Power is usually set once and can’t react when people move, a crowd forms or a mast fails.</p>
-<p><b>Aim:</b> find out whether always-learning bandits, one per mast, with an event-driven LLM supervisor, can share throughput more fairly without a large loss of total throughput, and keep service stable during outages.</p></div>
-<div>
-<div class="rq"><b>RQ1</b><span>Do per-cell bandits improve fairness compared with fixed and greedy power, and what does it cost in total throughput?</span></div>
-<div class="rq"><b>RQ2</b><span>Do bandits with the watcher and LLM supervisor recover faster and lose less throughput after events than bandits alone?</span></div>
-<div class="rq"><b>RQ3</b><span>Does an event-driven LLM supervisor recover as quickly as one on a timer, with fewer LLM calls?</span></div>
-<p class="small" style="margin-top:10px">Measured with P5 and P10 (slowest 5% and 10% of users), Jain’s fairness index and total throughput, in ns-3 with 5G-LENA at 3.5 GHz.</p>
-</div></div></section>
-
-<section class="band" id="design"><div class="wrap">
-<h2>Fast learners in every cell, a slow supervisor above them</h2>
-<div class="grid2">
-<div class="archf"><svg id="arch" role="img" aria-label="Bandits in each cell feed telemetry to a watcher; its alarm wakes the LLM supervisor, which adjusts the bandits through restricted tools and never sets power"></svg></div>
-<div>
-<p><b>Bandits</b> (fast layer): every 0.5 s each mast picks 14, 20, 26 or 32 dBm. Reward = own throughput − 0.25 × harm, where harm is how loud the mast is at its neighbours’ users, from signal reports phones already send.</p>
-<p><b>Watcher</b>: raises an alarm when MCS drops and NACKs rise together, compared with that cell’s own normal level.</p>
-<p><b>LLM supervisor</b> (slow layer): wakes on alarms or notices such as maintenance. Through restricted MCP tools it can disable a power level, raise exploration, reset memory or change reward weights. It never sets power, and the bandits keep running if it is slow or wrong.</p>
-<p class="small">Literature (28 papers): bandits pick power well in small networks but their rewards ignore fairness; change detectors can’t say why; LLM network agents are mostly periodic. RANger combines them.</p>
-</div></div></div></section>
-
-<section class="band alt" id="built"><div class="wrap">
-<h2>What is built: a live closed loop inside the simulator</h2>
-<div class="grid3">
-<div class="card"><div class="n">3 cells</div><h3>3.5 GHz scenario</h3><p>12 users, half walking; throughput per user every 100 ms. Fixed a line-of-sight bug (33 handovers in 10 s → about 3).</p></div>
-<div class="card"><div class="n">4 policies</div><h3>C++ bandit class</h3><p>UCB1, sliding-window UCB, Thompson, ε-greedy. 11 unit tests, 185 checks; UCB1 checked by hand.</p></div>
-<div class="card"><div class="n">7,500+</div><h3>Simulation runs</h3><p>Paired by seed with 95% confidence intervals, in parallel on a 20-core server.</p></div>
-</div>
-<div class="grid2" style="margin-top:28px">
-<pre><span class="c">// UCB1 (simplified from bandit.cc)</span>
-for (a = 0; a &lt; NumArms(); ++a) {
-  if (!m_enabled[a]) continue; <span class="c">// LLM tool</span>
-  v = m_sum[a] / m_n[a]        <span class="c">// mean</span>
-    + <span class="h">sqrt(c * log(t) / m_n[a])</span>; <span class="c">// bonus</span>
-  if (v &gt; bestV) { best = a; bestV = v; }
-}
-return best; <span class="c">// power for the next 0.5 s</span></pre>
-<div><p>The bonus is large for power levels tried rarely, so none is abandoned too early. Each mast learns alone, with no central training.</p><p><b>m_enabled</b> is where the supervisor acts: it can switch a power level off, never pick one.</p></div>
-</div></div></section>
-
-<section class="band" id="results"><div class="wrap">
-<h2>The parts work, and the reward pushes the right way</h2>
-<div class="grid3">
-<div class="card"><div class="n">10 / 10</div><h3>Watcher</h3><p>Outages caught within 0.5 s; no false alarm in 20 traffic-surge runs (10 seeds).</p></div>
-<div class="card"><div class="n">32 → 26</div><h3>Reward decides behaviour</h3><p>Two cells with a selfish reward both stay at 32 dBm, worse for both; a shared reward settles at 26 dBm, better for both.</p></div>
-<div class="card"><div class="n">+0.024</div><h3>Fairer at no cost</h3><p>ε-greedy with my reward, full load, 100 seeds: Jain +0.024 (±0.011), total +0.5 Mbps (±2.6). Selfish reward: no gain.</p></div>
-</div></div></section>
-
-<section class="band alt" id="findings"><div class="wrap">
-<h2>Bandits alone add little, so the value must come from supervision</h2>
+<section class="band alt" style="padding-top:28px"><div class="wrap">
+<h2 id="restitle" style="font-size:26px">Result of this run</h2>
+<div class="scroll"><table id="res"></table></div>
+<p class="small" style="margin-top:8px">Before = 2–30 s, after = 30.5–60 s (mast 0 off). Total = mean throughput of all users. Jain = fairness of the users’ average throughput (1 = everyone equal). Stalls = share of 100 ms moments in which a user got nothing.</p>
+<h2 style="font-size:22px;margin-top:22px">Across 50 seeds (same outage test)</h2>
 <div class="scroll"><table>
-<thead><tr><th>Finding</th><th>Evidence</th></tr></thead>
+<thead><tr><th>Power control</th><th>Total before</th><th>Total after</th><th>Jain after</th><th>Stalls after</th></tr></thead>
 <tbody>
-<tr><td>Little room to gain in steady state</td><td>No fixed power setting beat “all at maximum” in three layouts (200 m, 100 m, edge-heavy)</td></tr>
-<tr><td>No help after a mast fails</td><td>Neighbours at maximum is already the best response; bandits within ±2 Mbps of fixed (50 seeds)</td></tr>
-<tr><td>Exploring causes short stalls</td><td>A user gets nothing for 100 ms: 0.7% of the time with fixed power, 1.5% ε-greedy, 4.5–5% UCB1. Watch the magenta rings in the replay</td></tr>
-<tr><td>Simulator crash</td><td>5G-LENA “Cannot RX SRS while TX” in 21–34% of bandit runs, 12% of fixed runs</td></tr>
+<tr><td>Fixed 32 dBm</td><td class="r">136.2</td><td class="r">97.9</td><td class="r">0.793</td><td class="r">0.7%</td></tr>
+<tr><td>ε-greedy</td><td class="r">133.4</td><td class="r">101.2</td><td class="r">0.795</td><td class="r">1.5%</td></tr>
+<tr><td>UCB1</td><td class="r">136.2</td><td class="r">97.4</td><td class="r">0.791</td><td class="r">4.9%</td></tr>
 </tbody></table></div>
-<p style="margin-top:14px"><b>Next:</b> the supervisor tells bandits when to stop exploring and when to reset, tested on events where maximum power is the wrong answer, such as maintenance or an overloaded cell.</p>
-</div></section>
-
-<section class="band" id="plan"><div class="wrap grid2">
-<div><h2>Design by 14 Dec, code by 31 Jan, experiments from February</h2>
-<div class="tl">
-<b>Oct–Dec</b><span>Scenario, bandit class, live loop, 7,500+ runs (done)</span>
-<b>14 Dec</b><span>Design chapter; define greedy, recovery time, statistics</span>
-<b>31 Jan</b><span>Greedy baseline, metrics, live watcher, event engine</span>
-<b>February</b><span>Experiment A: bandits vs fixed and greedy (RQ1)</span>
-<b>March</b><span>Draft report; supervisor tested on a first event</span>
-<b>April</b><span>Experiments B and C (RQ2, RQ3)</span>
-<b>10–14 May</b><span>Final submission</span>
-</div></div>
-<div><h3>Risks and backups</h3>
-<p><b>Small effect:</b> report it honestly; add events where full power is wrong.<br><b>Simulator crash:</b> find the trigger; paired seeds keep comparisons fair.<br><b>LLM slow or wrong:</b> bandits never stop; tools are limited and checked.<br><b>January exams:</b> the Christmas break is the main block of work.</p>
-<p class="small">Changed since the synopsis: bandits in C++ inside ns-3 (was Python over pipes); decisions every 0.5 s (was 0.1 s, too much switching); masts 100 m apart.</p>
-</div></div></section>
-
-<section class="band alt" id="ai"><div class="wrap grid3">
-<div class="card"><h3>What AI does</h3><p>Explains ns-3 and 5G-LENA code, drafts first versions and skeletons, runs and summarises test batches, polishes my wording (disclosed).</p></div>
-<div class="card"><h3>What I do</h3><p>Choose the design: reward, architecture, what the LLM may and may not do. Review the code line by line, check UCB1 by hand, question every result.</p></div>
-<div class="card"><h3>How it’s recorded</h3><p>Every use logged with date and purpose. Each report chapter ends with what AI did, where it failed and where it needed me.</p></div>
+<p class="small" style="margin-top:8px">Differences in total and Jain are within the 95% confidence intervals; the difference in stalls is clear. Both bandits use the reward own throughput − 0.25 × harm.</p>
 </div></section>
 </main>
-<footer class="band small" style="padding-top:16px;padding-bottom:28px"><div class="wrap">Nikolay Miroshnichenko · COM3001, University of Surrey · Supervisor: Dr Chuan Foh. Simulation: ns-3 with 5G-LENA. Map data © OpenStreetMap contributors.</div></footer>
+<footer class="band small" style="padding-top:16px;padding-bottom:28px"><div class="wrap">Nikolay Miroshnichenko · COM3001, University of Surrey. Simulation: ns-3 with 5G-LENA. Map data © OpenStreetMap contributors.</div></footer>
 
 <script>
 {
@@ -212,8 +143,8 @@ function powR(p){return p<-50?0:18+(p-14)*2.4}
 class Viewer{
   constructor(id,run){this.id=id;this.run=run;this.svg=$('map'+id);this.box=$('box'+id);this.seg=document.querySelector(`[data-for="${id}"]`);this.st=document.querySelector(`[data-st="${id}"]`);this.pw=document.querySelector(`[data-pw="${id}"]`);
     this.seg.innerHTML=RUNS.map(r=>`<button type="button" data-run="${r[0]}" aria-pressed="${r[0]===run}">${r[1]}</button>`).join('');
-    this.seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{this.run=b.dataset.run;this.seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));this.cum();this.draw()}));
-    this.st.innerHTML='<div><div class="v">–</div><div class="l">total Mbps now</div></div><div><div class="v">–</div><div class="l">slowest user</div></div><div><div class="v">–</div><div class="l">stalls so far</div></div>';
+    this.seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{this.run=b.dataset.run;this.seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));this.cum();this.draw();if(typeof table==='function'&&D)table()}));
+    this.st.innerHTML='<div><div class="v">–</div><div class="l">total Mbps, last 1 s</div></div><div><div class="v">–</div><div class="l">fairness (Jain), last 1 s</div></div><div><div class="v">–</div><div class="l">stalls so far</div></div>';
     this.sv=this.st.querySelectorAll('.v');
     new ResizeObserver(()=>this.size()).observe(this.box);}
   build(){
@@ -248,9 +179,24 @@ class Viewer{
       const Sx=this.stalls[u];Sx.setAttribute('cx',x);Sx.setAttribute('cy',-y);Sx.setAttribute('opacity',mb===0&&t>=2?1:0);
       const L=this.links[u];if(c>=0){const s=D.sitesM[c];L.setAttribute('x1',x);L.setAttribute('y1',-y);L.setAttribute('x2',s[0]);L.setAttribute('y2',-s[1]);L.setAttribute('stroke',CC[c]);L.style.display=''}else L.style.display='none';
     }
-    this.sv[0].textContent=tot.toFixed(0);this.sv[1].textContent=slow.toFixed(1);this.sv[2].textContent=t<2?'–':this.sc[f].toFixed(1)+'%';
+    const w=win(R,f);this.sv[0].textContent=w.tot.toFixed(0);this.sv[1].textContent=w.jain.toFixed(3);this.sv[2].textContent=t<2?'–':this.sc[f].toFixed(1)+'%';
     this.pw.innerHTML=pw.map((p,i)=>`<div class="pw"><span>Mast ${i}</span><span class="bar"><i style="width:${p<-50?0:((p-8)/24*100).toFixed(0)}%;background:${CC[i]}"></i></span><span class="num">${p<-50?'off':p+' dBm'}</span></div>`).join('');
   }
+}
+
+function jain(x){const s=x.reduce((a,b)=>a+b,0),q=x.reduce((a,b)=>a+b*b,0);return q?s*s/(x.length*q):1}
+function win(R,f){const a=Math.max(0,f-9),n=f-a+1,m=new Array(12).fill(0);for(let i=a;i<=f;i++)for(let u=0;u<12;u++)m[u]+=R.mb[i][u]/10/n;return {tot:m.reduce((x,y)=>x+y,0),jain:jain(m)}}
+function period(R,t0,t1){const m=new Array(12).fill(0);let n=0,z=0,c=0,ch=0,prev=null;
+  for(let i=0;i<R.mb.length;i++){const t=D.t0+i*100;if(t<t0||t>t1)continue;n++;for(let u=0;u<12;u++){m[u]+=R.mb[i][u]/10;c++;if(R.mb[i][u]===0)z++}
+    const pw=R.pw[i].join();if(prev!==null&&pw!==prev)ch++;prev=pw}
+  const avg=m.map(v=>v/n);return {tot:avg.reduce((a,b)=>a+b,0),jain:jain(avg),stall:z/c*100,ch:ch/((t1-t0)/1000)}}
+const NAME={fixed:'Fixed 32 dBm',eg:'ε-greedy',ucb:'UCB1'};
+function table(){
+  const runs=view==='one'?[V.A.run]:[V.L.run,V.R.run];
+  $('restitle').textContent=view==='one'?'Result of this run (seed 6)':'Result of this comparison (seed 6)';
+  const rows=runs.map(r=>{const R=D.runs[r],b=period(R,2000,29900),a=period(R,30500,59900);
+    return `<tr><td>${NAME[r]}</td><td class="r">${b.tot.toFixed(1)}</td><td class="r">${b.jain.toFixed(3)}</td><td class="r">${b.stall.toFixed(1)}%</td><td class="r">${a.tot.toFixed(1)}</td><td class="r">${a.jain.toFixed(3)}</td><td class="r">${a.stall.toFixed(1)}%</td><td class="r">${b.ch.toFixed(1)}</td></tr>`}).join('');
+  $('res').innerHTML='<thead><tr><th>Power control</th><th>Total before</th><th>Jain before</th><th>Stalls before</th><th>Total after</th><th>Jain after</th><th>Stalls after</th><th>Power changes / s</th></tr></thead><tbody>'+rows+'</tbody>';
 }
 const V={A:new Viewer('A','fixed'),L:new Viewer('L','fixed'),R:new Viewer('R','ucb')};
 let view='one';
@@ -261,7 +207,7 @@ function draw(){
   $('ev').innerHTML=t>=30?'<b>mast 0 is down</b> (since 30 s)':(t>=27?'mast 0 fails at 30 s':'all masts on');
   active().forEach(v=>v.draw());$('scrub').value=f;
 }
-function setView(v){view=v;$('vOne').hidden=v!=='one';$('vTwo').hidden=v==='one';document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.view===v));if(D){active().forEach(x=>{if(!x.users)x.build();x.size()});draw()}}
+function setView(v){view=v;$('vOne').hidden=v!=='one';$('vTwo').hidden=v==='one';document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.view===v));if(D){active().forEach(x=>{if(!x.users)x.build();x.size()});draw();table()}}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
 function tick(ts){if(!playing)return;if(last)acc+=(ts-last)/100*speed;last=ts;const n=Math.floor(acc);if(n){acc-=n;f+=n;if(f>=D.pos.length-1){f=D.pos.length-1;setPlay(false)}draw()}if(playing)requestAnimationFrame(tick)}
 function setPlay(on){playing=on;$('play').textContent=on?'Pause':'Play';$('play').setAttribute('aria-label',on?'Pause':'Play');if(on){if(f>=D.pos.length-1)f=0;last=0;acc=0;requestAnimationFrame(tick)}}
@@ -269,26 +215,7 @@ $('play').addEventListener('click',()=>{if(D)setPlay(!playing)});
 $('scrub').addEventListener('input',e=>{if(!D)return;f=+e.target.value;draw()});
 document.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>{speed=+b.dataset.sp;document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b))}));
 
-/* architecture diagram, drawn at real size */
-const A=$('arch');
-function drawArch(){
-  const W=A.clientWidth,H=A.clientHeight,narrow=W<520;
-  const bx=(x,y,w,h,t,s,col)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="var(--panel)" stroke="${col}" stroke-width="2"/><text x="${x+12}" y="${y+24}" font-family="Overpass, Arial" font-weight="800" font-size="15" fill="var(--ink)">${t}</text><text x="${x+12}" y="${y+44}" font-family="Overpass, Arial" font-size="13" fill="var(--soft)">${s}</text>`;
-  const cw=Math.min(W*0.42,230),gap=14,ch=(H-4*gap)/3;
-  let s='<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--soft)"/></marker></defs>';
-  ['Mast 0 bandit','Mast 1 bandit','Mast 2 bandit'].forEach((t,i)=>{s+=bx(2,gap+i*(ch+gap),cw,ch,t,narrow?'0.5 s':'power every 0.5 s',CC[i])});
-  const rx=cw+(narrow?28:60),rw=W-rx-4,h3=(H-4*gap)/3;
-  s+=bx(rx,gap,rw,h3,'Watcher',narrow?'MCS + NACK':'MCS drop + NACK rise','var(--ink)');
-  s+=bx(rx,gap*2+h3,rw,h3,'LLM supervisor',narrow?'on events':'wakes on alarms, notices','var(--ink)');
-  s+=bx(rx,gap*3+2*h3,rw,h3,'MCP tools',narrow?'never sets power':'tune bandits, never set power','var(--c0)');
-  const ax=cw+4,bxs=rx-4;
-  s+=`<path d="M${ax},${gap+ch/2} L${bxs},${gap+h3/2}" stroke="var(--soft)" stroke-width="2" marker-end="url(#ar)"/>`;
-  s+=`<path d="M${rx+rw/2},${gap+h3} L${rx+rw/2},${gap*2+h3-2}" stroke="var(--soft)" stroke-width="2" marker-end="url(#ar)"/>`;
-  s+=`<path d="M${rx+rw/2},${gap*2+2*h3} L${rx+rw/2},${gap*3+2*h3-2}" stroke="var(--soft)" stroke-width="2" marker-end="url(#ar)"/>`;
-  s+=`<path d="M${bxs+4},${gap*3+2.5*h3} L${ax+2},${gap*3+2.5*h3}" stroke="var(--c0)" stroke-width="2" marker-end="url(#ar)"/>`;
-  A.innerHTML=s;
-}
-const ro2=new ResizeObserver(drawArch);ro2.observe(A);
+
 
 fetch('data.json').then(r=>r.json()).then(d=>{D=d;const sc=D.simCentre;D.sitesM=D.sites.map(s=>[s[0]-sc[0],s[1]-sc[1]]);setView(location.hash==='#compare'?'two':'one');f=0;draw();if(!reduce)setPlay(true)}).catch(e=>{$('ev').textContent='The replay data could not load.';console.error(e)});
 window.addEventListener('hashchange',()=>{if(location.hash==='#compare')setView('two')});
